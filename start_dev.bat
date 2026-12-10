@@ -10,6 +10,10 @@ start "DermaScan Backend (Port 8000)" cmd /k "cd /d "%~dp0backend" && python -m 
 echo Launching Frontend server (Vite + React)...
 start "DermaScan Frontend (Port 5173)" cmd /k "cd /d "%~dp0frontend" && npm run dev"
 
+echo Opening browser to http://localhost:5173...
+timeout /t 2 /nobreak >nul
+start http://localhost:5173
+
 echo.
 echo --------------------------------------------------------
 echo Both servers have been opened in separate windows!

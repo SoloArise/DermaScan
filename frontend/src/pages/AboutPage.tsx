@@ -48,11 +48,11 @@ export const AboutPage: React.FC = () => {
               },
               {
                 step: '2. Preprocessing & Standardization',
-                desc: 'The backend validates image integrity via PIL, converts any color profile to standard 3-channel RGB, and resizes the array to the network input shape (224×224 pixels).',
+                desc: 'The backend validates image integrity via PIL, converts any color profile to standard 3-channel RGB, resizes the image to 299×299 pixels, and normalizes channels to [-1, 1].',
               },
               {
                 step: '3. Feature Extraction & Classification',
-                desc: 'The tensor is passed through the pre-trained convolutional backbone (e.g., EfficientNetB0), which maps fine visual patterns (pigment network, globules, streaks) into multiclass Softmax probabilities.',
+                desc: 'The tensor is passed through the pre-trained Xception convolutional backbone, which maps fine visual patterns (pigment network, globules, streaks) into multiclass Softmax probabilities.',
               },
               {
                 step: '4. Structured API Contract Response',
@@ -90,7 +90,7 @@ export const AboutPage: React.FC = () => {
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-content-main space-y-3 leading-relaxed">
             <p>
-              <strong>Architecture Distinction:</strong> The project proposal explores multiple convolutional backbones for dermatological feature extraction, including <em>DenseNet121</em>, <em>MobileNetV2</em>, <em>InceptionV3</em>, <em>ResNet50</em>, and <em>EfficientNet</em>. In Phase 2 experiments, feature extraction was implemented using frozen <strong>EfficientNetB0</strong> and <strong>EfficientNetB3</strong> backbones with ImageNet weights.
+              <strong>Architecture Distinction:</strong> The project proposal explores multiple convolutional backbones for dermatological feature extraction, including <em>DenseNet121</em>, <em>MobileNetV2</em>, <em>InceptionV3</em>, <em>ResNet50</em>, and <em>Xception</em>. For HAM10000 deployment, DermaScan uses a fine-tuned PyTorch <strong>Xception</strong> (<code>legacy_xception</code>, 299×299 input) trained with class-weighted cross-entropy loss and lesion-grouped splits.
             </p>
             <p>
               <strong>Inference Pipeline:</strong> When deployed to inference, feature extraction is combined with dense classification layers trained on the <strong>HAM10000</strong> (Human Against Machine with 10,000 images) benchmark dataset. The output is a 7-class probability distribution:

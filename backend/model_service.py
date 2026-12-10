@@ -12,6 +12,7 @@ All of them output 7 HAM10000 classes in alphabetical order:
   akiec, bcc, bkl, df, mel, nv, vasc
 """
 
+import glob
 import os
 import io
 import hashlib
@@ -32,7 +33,14 @@ MODEL_SPECS: Dict[str, Dict[str, Any]] = {
         "img_size": 299,
         "mean": [0.5, 0.5, 0.5],
         "std": [0.5, 0.5, 0.5],
-        "default_files": ["xception_ham10000.pth"],
+        "default_files": [
+            "xception_ham10000.pth",
+            "ckpt_image_fold0.pth",
+            "ckpt_image_fold1.pth",
+            "ckpt_image_fold2.pth",
+            "ckpt_image_fold3.pth",
+            "ckpt_image_fold4.pth",
+        ],
     },
     "vgg16": {
         "framework": "pytorch",
@@ -83,7 +91,7 @@ def _guess_arch_from_filename(path: str) -> Optional[str]:
     name = os.path.basename(path).lower()
     if name.endswith((".keras", ".h5")):
         return "keras"
-    if "xception" in name:
+    if "xception" in name or "ckpt_image" in name:
         return "xception"
     if "vgg" in name:
         return "vgg16"
@@ -124,41 +132,82 @@ def get_model_status() -> Dict[str, Any]:
     }
 
 
-def _load_pytorch_model(path: str, arch: str):
+def _build_xception_head_wrapper(timm_module, hidden_dim: int, in_features: int, num_classes: int):
+    """Build wrapper matching checkpoints saved as backbone.* + classifier.{1,4}.*."""
+    import torch.nn as nn
+
+    class XceptionClassifier(nn.Module):
+        def __init__(self):
+            super().__init__()
+            try:
+                self.backbone = timm_module.create_model("legacy_xception", pretrained=False, num_classes=0)
+            except Exception:
+                self.backbone = timm_module.create_model("xception", pretrained=False, num_classes=0)
+            self.classifier = nn.Sequential(
+                nn.Dropout(0.3),
+                nn.Linear(in_features, hidden_dim),
+                nn.ReLU(inplace=True),
+                nn.Dropout(0.2),
+                nn.Linear(hidden_dim, num_classes),
+            )
+
+        def forward(self, x):
+            feats = self.backbone(x)
+            return self.classifier(feats)
+
+    return XceptionClassifier()
+
+
+def _load_single_pytorch_checkpoint(path: str, arch: str):
     import torch
     import torch.nn as nn
 
     num_classes = len(DEFAULT_CLASS_ORDER)
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    if isinstance(checkpoint, nn.Module):
+        checkpoint.eval()
+        return checkpoint
+
+    state_dict = checkpoint
+    if isinstance(checkpoint, dict):
+        for key in ("state", "model_state_dict", "state_dict", "model"):
+            if key in checkpoint and isinstance(checkpoint[key], dict):
+                state_dict = checkpoint[key]
+                break
+
+    # Strip "module." prefix left by nn.DataParallel
+    state_dict = {k.replace("module.", "", 1): v for k, v in state_dict.items()}
+
     if arch == "vgg16":
         from torchvision import models
         model = models.vgg16(weights=None)
         model.classifier[6] = nn.Linear(4096, num_classes)
     elif arch == "xception":
         import timm
-        try:
-            model = timm.create_model("legacy_xception", pretrained=False, num_classes=num_classes)
-        except Exception:
-            model = timm.create_model("xception", pretrained=False, num_classes=num_classes)
+        if "backbone.conv1.weight" in state_dict and "classifier.1.weight" in state_dict:
+            hidden_dim, in_features = state_dict["classifier.1.weight"].shape
+            model = _build_xception_head_wrapper(timm, hidden_dim, in_features, num_classes)
+        else:
+            try:
+                model = timm.create_model("legacy_xception", pretrained=False, num_classes=num_classes)
+            except Exception:
+                model = timm.create_model("xception", pretrained=False, num_classes=num_classes)
     else:
         raise ValueError(f"Unknown PyTorch architecture '{arch}'.")
 
-    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    # Accept a raw state_dict, a {"model_state_dict": ...} checkpoint, or a whole pickled model
-    if isinstance(checkpoint, nn.Module):
-        model = checkpoint
-    else:
-        state_dict = checkpoint
-        if isinstance(checkpoint, dict):
-            for key in ("model_state_dict", "state_dict", "model"):
-                if key in checkpoint and isinstance(checkpoint[key], dict):
-                    state_dict = checkpoint[key]
-                    break
-        # Strip "module." prefix left by nn.DataParallel
-        state_dict = {k.replace("module.", "", 1): v for k, v in state_dict.items()}
-        model.load_state_dict(state_dict)
-
+    model.load_state_dict(state_dict)
     model.eval()
     return model
+
+
+def _load_pytorch_model(path: str, arch: str):
+    # If auto-detected ckpt_image_fold0.pth (and no explicit MODEL_PATH), load all available folds as an ensemble
+    basename = os.path.basename(path)
+    if not MODEL_PATH_ENV and arch == "xception" and basename.startswith("ckpt_image_fold"):
+        fold_paths = sorted(glob.glob(os.path.join(os.path.dirname(path), "ckpt_image_fold*.pth")))
+        if len(fold_paths) > 1:
+            return [_load_single_pytorch_checkpoint(p, arch) for p in fold_paths]
+    return _load_single_pytorch_checkpoint(path, arch)
 
 
 def try_load_model():
@@ -232,9 +281,9 @@ def _predict_probabilities(pil_img: Image.Image) -> List[float]:
         arr = arr / 255.0
         arr = (arr - np.array(spec["mean"], dtype=np.float32)) / np.array(spec["std"], dtype=np.float32)
         tensor = torch.from_numpy(arr.transpose(2, 0, 1)).unsqueeze(0)
+        models = _model if isinstance(_model, list) else [_model]
         with torch.inference_mode():
-            logits = _model(tensor)
-            probs = torch.softmax(logits, dim=1)[0].cpu().numpy()
+            probs = np.mean([torch.softmax(m(tensor), dim=1)[0].cpu().numpy() for m in models], axis=0)
     else:
         # Keras models are expected to contain their own preprocessing layer (e.g. EfficientNet)
         probs = _model.predict(np.expand_dims(arr, axis=0), verbose=0)[0]

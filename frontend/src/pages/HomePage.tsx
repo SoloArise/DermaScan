@@ -61,7 +61,7 @@ export const HomePage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Cpu className="w-4 h-4 text-primary" />
-                  <span>EfficientNet Architecture</span>
+                  <span>Xception Architecture</span>
                 </div>
               </div>
             </div>
@@ -103,7 +103,7 @@ export const HomePage: React.FC = () => {
                   <div className="space-y-3 pt-1">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-content-secondary font-medium">Model Pipeline</span>
-                      <span className="font-semibold text-primary">EfficientNetB0 Deep Feature Extractor</span>
+                      <span className="font-semibold text-primary">Xception (299×299) Deep Feature Extractor</span>
                     </div>
 
                     <div className="p-3 bg-surface-soft rounded-lg space-y-1.5 border border-med-border">
