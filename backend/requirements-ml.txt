@@ -1,0 +1,11 @@
+# Extra packages needed to run the REAL trained models (not needed for Dev Preview mode).
+# Install with:  python -m pip install -r requirements-ml.txt
+#
+# CPU-only PyTorch is much smaller; if you have no NVIDIA GPU, install with:
+#   python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#   python -m pip install timm numpy
+torch>=2.2
+torchvision>=0.17
+timm>=0.9
+numpy>=1.26
+# tensorflow>=2.16   # only if you use a Keras (.keras / .h5) model instead
