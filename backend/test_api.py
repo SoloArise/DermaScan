@@ -8,7 +8,7 @@ import unittest
 from PIL import Image
 from fastapi.testclient import TestClient
 
-from main import app
+from main import app, MAX_FILE_SIZE_BYTES
 
 
 class TestDermaScanApi(unittest.TestCase):
@@ -95,6 +95,50 @@ class TestDermaScanApi(unittest.TestCase):
         # Subsequent fetch must return 404
         fetch_response = self.client.get(f"/api/v1/scans/{scan_id}")
         self.assertEqual(fetch_response.status_code, 404)
+
+    def test_08_predict_valid_png_image(self):
+        img_bytes = self.create_dummy_image(format="PNG", size=(64, 64))
+        response = self.client.post(
+            "/api/v1/predict",
+            files={"file": ("lesion.png", img_bytes, "image/png")}
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        scan_id = data["scan_id"]
+        try:
+            self.assertEqual(data["filename"], "lesion.png")
+            self.assertEqual(data["file_size_bytes"], len(img_bytes))
+            self.assertTrue(data["image_data_url"].startswith("data:image/png;base64,"))
+
+            probabilities = data["prediction"]["probabilities"]
+            self.assertEqual(len(probabilities), 7)
+            prob_values = [entry["probability"] for entry in probabilities]
+            self.assertEqual(prob_values, sorted(prob_values, reverse=True))
+            self.assertEqual(data["prediction"]["class_code"], probabilities[0]["code"])
+        finally:
+            delete_response = self.client.delete(f"/api/v1/scans/{scan_id}")
+            self.assertEqual(delete_response.status_code, 200)
+
+    def test_09_predict_corrupted_image_returns_422(self):
+        response = self.client.post(
+            "/api/v1/predict",
+            files={"file": ("corrupted.jpg", b"not a valid jpeg payload", "image/jpeg")}
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("image validation failed", response.json()["detail"].lower())
+
+    def test_10_predict_oversized_file_returns_413(self):
+        oversized_bytes = b"0" * (MAX_FILE_SIZE_BYTES + 1)
+        response = self.client.post(
+            "/api/v1/predict",
+            files={"file": ("large.jpg", oversized_bytes, "image/jpeg")}
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertIn("maximum allowed size", response.json()["detail"].lower())
+
+    def test_11_predict_missing_file_returns_422(self):
+        response = self.client.post("/api/v1/predict")
+        self.assertEqual(response.status_code, 422)
 
 
 if __name__ == "__main__":
