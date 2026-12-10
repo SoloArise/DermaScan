@@ -1,0 +1,20 @@
+DermaScan - how to run (no Node.js needed)
+==========================================
+
+1. Double-click RUN_DERMASCAN.bat
+2. Your browser opens http://localhost:8000  (frontend + backend on one server)
+3. Go to "Skin Scan", upload an image (e.g. test_lesion.jpg), click "Analyze Image".
+
+The frontend is already built (frontend/dist) and served by the FastAPI backend.
+
+REAL MODEL (Xception, 80.8% test accuracy)
+------------------------------------------
+Put the trained weights file here:
+    backend\models\xception_ham10000.pth
+(download it from the Output tab of the pbl-xception notebook on Kaggle)
+Then run RUN_DERMASCAN.bat again. It installs PyTorch automatically and
+the top bar changes from "Dev Preview" to "Model Ready".
+
+Without that file the app runs in clearly labelled Dev Preview mode (simulated results).
+
+Editing the frontend source still needs Node.js 22+ (npm run dev).
